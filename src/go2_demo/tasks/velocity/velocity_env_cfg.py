@@ -320,13 +320,9 @@ class EventsCfg:
         func=mdp.reset_root_state_uniform,    # 对机器人根刚体（base）的位姿、速度做均匀随机重置,属于初始状态随机化，用来避免策略只学会从固定起点出发，提升策略泛化能力
         mode="reset",
         params={
-            """
-            pose_range：位置、偏航角采样范围
-            x：-0.5～0.5 m
-            y：-0.5～0.5 m
-            yaw：-π～π，也就是朝向可以是任意角度
-            这里没有写 roll、pitch，一般默认保持水平
-            """
+            # pose_range：位置、偏航角采样范围
+            # x：-0.5～0.5 m；y：-0.5～0.5 m；yaw：-π～π，朝向可以是任意角度
+            # 这里没有写 roll、pitch，一般默认保持水平
             "pose_range": {"x": (-0.5, 0.5), "y": (-0.5, 0.5), "yaw": (-3.14, 3.14)},
             "velocity_range": {  # 根的六维速度（线速度 x/y/z + 角速度 roll/pitch/yaw），每个分量在区间内随机
                 "x": (-0.5, 0.5),
