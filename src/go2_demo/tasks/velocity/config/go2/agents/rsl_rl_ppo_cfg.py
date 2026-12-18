@@ -5,8 +5,9 @@
 
 from isaaclab.utils import configclass
 
-from isaaclab_rl.rsl_rl import RslRlMLPModelCfg, RslRlOnPolicyRunnerCfg, RslRlPpoAlgorithmCfg
+from isaaclab_rl.rsl_rl import RslRlMLPModelCfg, RslRlOnPolicyRunnerCfg, RslRlPpoAlgorithmCfg, RslRlSymmetryCfg
 
+from ....mdp.symmetry import compute_symmetric_states
 
 @configclass
 class UnitreeGo2RoughPPORunnerCfg(RslRlOnPolicyRunnerCfg):
@@ -51,3 +52,12 @@ class UnitreeGo2FlatPPORunnerCfg(UnitreeGo2RoughPPORunnerCfg):
         self.experiment_name = "unitree_go2_flat"
         self.actor.hidden_dims = [128, 128, 128]
         self.critic.hidden_dims = [128, 128, 128]
+
+@configclass
+class UnitreeGo2RoughSymmetryPPORunnerCfg(UnitreeGo2RoughPPORunnerCfg):
+    symmetry_cfg=RslRlSymmetryCfg(
+            use_data_augmentation=True,     # 左右镜像增广
+            use_mirror_loss=True,           # 镜像一致性损失
+            data_augmentation_func=compute_symmetric_states,  # 你的镜像函数
+            mirror_loss_coeff=0.0,          # 0 表示只用增广；>0 再加镜像损失
+        ),

@@ -40,6 +40,9 @@ from isaaclab.utils.assets import ISAAC_NUCLEUS_DIR, ISAACLAB_NUCLEUS_DIR
 from isaaclab.utils.noise import UniformNoiseCfg as Unoise
 from isaaclab.visualizers import TrackingCameraCfg, VisualizerCfg
 
+from isaaclab_physx.renderers import IsaacRtxRendererCfg
+from isaaclab_newton.renderers import NewtonWarpRendererCfg
+
 from isaaclab_tasks.utils import PresetCfg
 
 from . import mdp
@@ -49,6 +52,11 @@ from . import mdp
 ##
 
 
+"""
+PresetCfg 让命令行切换可行
+框架会解析这个参数，去 PresetCfg 里找对应的候选（newton_mjwarp、newton_steel 等），用它覆盖 default，初始化对应的物理引擎。
+Isaac Lab 的 CLI 支持通过 --physics 参数指定用哪个后端。当你把 RoughPhysicsCfg 赋给 SimulationCfg.physics 后，运行时可以用类似这样的命令切换：
+"""
 @configclass  # 配置类的装饰器（常见于 Isaac Lab / Hydra 风格的配置系统），让这个类可以像数据类一样被实例化、嵌套、覆盖。
 class RoughPhysicsCfg(PresetCfg):
     """
@@ -114,6 +122,16 @@ class RoughPhysicsCfg(PresetCfg):
         )
     )
     default = newton_mjwarp
+
+# """
+# 框架会​​根据你选的物理后端自动匹配对应的渲染器​​。
+# 这正是这套设计的关键——渲染器不用你手动配，它跟着物理后端走。
+# """
+# @configclass
+# class RendererPresetCfg(PresetCfg):
+#     fast = NewtonWarpRendererCfg()
+#     rtx = IsaacRtxRendererCfg()
+#     default = fast
 
 
 ##
@@ -427,10 +445,15 @@ class RewardsCfg:
 @configclass
 class TerminationsCfg:
     """Termination terms for the MDP."""
-
-    time_out = DoneTerm(func=mdp.time_out, time_out=True)
+    """
+    time_out=True：这条结束标记为 truncation（截断）。状态本身不是吸收态，机器人还能继续走；计算 return / GAE 时，会 bootstrap（加上 γ V (s_next)）。
+    
+    time_out=False：这条结束标记为 terminated（真正终止）。算法默认认为后面没有未来奖励；等价于后续价值 = 0，不 bootstrap。
+    """
+    
+    time_out = DoneTerm(func=mdp.time_out, time_out=True)  # 框架自带函数，判断是否到达单 episode 最大步数
     base_contact = DoneTerm(
-        func=mdp.illegal_contact,
+        func=mdp.illegal_contact,       # 只要有接触超标, 触发 done
         params={"sensor_cfg": SceneEntityCfg("contact_forces", body_names="base"), "threshold": 1.0},
     )
 
@@ -448,7 +471,7 @@ class CurriculumCfg:
 
 
 VELOCITY_SIM_CFG = SimulationCfg(
-    dt=0.005,
+    dt=0.005,                   
     render_interval=4,          # render_interval = 4：每跑 4 次物理步，才渲染一帧画面, 它控制的是 可视化 viewport（GUI 预览窗口）多久刷新一次，也就是你屏幕上看到的画面。它不直接等于相机传感器（策略输入）的渲染周期
     physics=RoughPhysicsCfg(),
     visualizer_cfgs=VisualizerCfg(      # 这是 Isaac Lab 里的可视化配置，用来在训练/推理时架设一台"追踪相机"拍摄画面，方便你观察机器人表现或录制视频
@@ -466,7 +489,9 @@ VELOCITY_SIM_CFG = SimulationCfg(
 )
 """Shared simulation defaults for locomotion velocity tasks."""
 
-
+"""
+ManagerBasedRLEnvCfg          ← 真正的基类（所有 RL 环境配置的根）
+"""
 @configclass
 class LocomotionVelocityRoughEnvCfg(ManagerBasedRLEnvCfg):
     """Configuration for the locomotion velocity-tracking environment."""
@@ -504,12 +529,12 @@ class LocomotionVelocityRoughEnvCfg(ManagerBasedRLEnvCfg):
         """Play-mode overrides shared by the velocity-tracking environments."""
         super().play_mode()
         # spawn the robot randomly in the grid (instead of their terrain levels)
-        self.scene.terrain.max_init_terrain_level = None
+        self.scene.terrain.max_init_terrain_level = None   # 把地形的地面材质同步给物理仿真,这样计算才更真实
         # reduce the number of terrains to save memory
         if self.scene.terrain.terrain_generator is not None:
-            self.scene.terrain.terrain_generator.num_rows = 5
+            self.scene.terrain.terrain_generator.num_rows = 5   #  → 5 × 5 = 25 个地形块，SubTerrainBaseCfg 的默认尺寸是 (10.0, 10.0)，(10.0, 10.0)	5 × 5	50m × 50m
             self.scene.terrain.terrain_generator.num_cols = 5
-            self.scene.terrain.terrain_generator.curriculum = False
+            self.scene.terrain.terrain_generator.curriculum = False # 默认不开启课程
         # remove random pushing events
-        self.events.base_external_force_torque = None
+        self.events.base_external_force_torque = None       # 作用是把 events 配置中的两个事件项置空
         self.events.push_robot = None

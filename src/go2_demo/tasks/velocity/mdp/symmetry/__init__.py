@@ -8,3 +8,6 @@
 These functions are used to augment the observations and actions of the environment.
 They are specific to the velocity task and the choice of the robot.
 """
+from .go2 import compute_symmetric_states
+
+__all__ = ["compute_symmetric_states"]

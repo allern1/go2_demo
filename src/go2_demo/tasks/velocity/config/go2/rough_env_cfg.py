@@ -29,7 +29,7 @@ class UnitreeGo2Rewards(RewardsCfg):
     """
 
     base_height_l2 = RewTerm(
-        func=mdp.base_height_l2,
+        func=mdp.base_height_l2,  # 惩罚基座高度偏离目标高度的 L2 误差
         weight=0.0,
         params={"target_height": _GO2_STANDING_HEIGHT},
     )
@@ -60,6 +60,23 @@ class UnitreeGo2RoughEnvCfg(LocomotionVelocityRoughEnvCfg):
         terrains["random_rough"].noise_step = 0.01
         terrains["pyramid_stairs"].step_height_range = (0.025, 0.12)
         terrains["pyramid_stairs_inv"].step_height_range = (0.025, 0.12)
+        # commands
+        self.commands.base_velocity.resampling_time_range = (3.0, 5.0)
+        """
+        朝向误差 e_h
+            │  × heading_control_stiffness (P)
+            ▼
+            角速度命令 ω_cmd
+            │  track_ang_vel_z_exp 奖励驱动策略输出动作
+            ▼
+            关节目标 q_target
+            │  × stiffness (P)  +  × damping (D)     ← 这里才是真正的关节 PD
+            ▼
+            力矩 τ → 物理积分 → 实际朝向变化
+            │
+            └──→ 反馈回 e_h（闭环）
+        """
+        self.commands.base_velocity.heading_control_stiffness=0.7
         # actions
         self.actions.joint_pos.scale = 0.25
         # rewards
@@ -67,7 +84,7 @@ class UnitreeGo2RoughEnvCfg(LocomotionVelocityRoughEnvCfg):
         self.rewards.feet_air_time.weight = 0.01
         self.rewards.undesired_contacts = None
         self.rewards.dof_torques_l2.weight = -0.0002
-        self.rewards.track_lin_vel_xy_exp.weight = 1.5
+        self.rewards.track_lin_vel_xy_exp.weight = 1.3
         self.rewards.track_ang_vel_z_exp.weight = 0.75
         self.rewards.dof_acc_l2.weight = -2.5e-7
         # base_height_l2: rough terrain, adjust target height using the height-scanner rays.
