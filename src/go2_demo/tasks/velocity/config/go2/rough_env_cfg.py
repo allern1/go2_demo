@@ -7,6 +7,7 @@
 
 from isaaclab.managers import RewardTermCfg as RewTerm
 from isaaclab.managers import SceneEntityCfg
+from isaaclab.managers import TerminationTermCfg as DoneTerm
 from isaaclab.utils import configclass, replace
 
 from isaaclab_assets.robots.unitree import UNITREE_GO2_CFG
@@ -95,3 +96,16 @@ class UnitreeGo2RoughEnvCfg(LocomotionVelocityRoughEnvCfg):
         self.rewards.action_rate_l2.weight = -0.005
         # terminations
         self.terminations.base_contact.params["sensor_cfg"].body_names = "base"
+        # 防止机器人走出地形边界，或掉下地形后一直自由落体导致奖励累积成巨大负数/NaN
+        self.terminations.terrain_out_of_bounds = DoneTerm(
+            func=mdp.terrain_out_of_bounds,
+            params={"asset_cfg": SceneEntityCfg("robot"), "distance_buffer": 3.0},
+        )
+        self.terminations.pelvis_fall = DoneTerm(
+            func=mdp.pelvis_below_terrain_clearance,
+            params={
+                "minimum_height": 0.15,
+                "asset_cfg": SceneEntityCfg("robot"),
+                "sensor_cfg": SceneEntityCfg("height_scanner"),
+            },
+        )

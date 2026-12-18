@@ -40,7 +40,8 @@ from isaaclab.utils.assets import ISAAC_NUCLEUS_DIR, ISAACLAB_NUCLEUS_DIR
 from isaaclab.utils.noise import UniformNoiseCfg as Unoise
 from isaaclab.visualizers import TrackingCameraCfg, VisualizerCfg
 
-from isaaclab_physx.renderers import IsaacRtxRendererCfg
+# IsaacRtxRendererCfg 在当前 Isaac Lab main 分支已被移除（Kit RTX renderer removed）
+# from isaaclab_physx.renderers import IsaacRtxRendererCfg
 from isaaclab_newton.renderers import NewtonWarpRendererCfg
 
 from isaaclab_tasks.utils import PresetCfg

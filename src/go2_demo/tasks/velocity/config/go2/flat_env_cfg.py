@@ -27,6 +27,7 @@ class UnitreeGo2FlatEnvCfg(UnitreeGo2RoughEnvCfg):
         self.scene.terrain.terrain_type = "plane"
         self.scene.terrain.terrain_generator = None
         self.scene.height_scanner = None
+        self.terminations.pelvis_fall = None
         # observations
         self.observations.policy.height_scan = None
         # rewards
