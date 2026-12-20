@@ -4,6 +4,33 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 """Reward terms for the velocity-tracking locomotion environments."""
+"""
+feet_lateral_distance_l2 — 左右脚横向开裆惩罚
+
+feet_air_time — 通用足腾空奖励（落地结算）
+
+feet_air_time_positive_biped — 双足专用腾空奖励，强调单支撑
+
+feet_flight — 惩罚全部脚同时离地（双脚腾空 / 跳）
+
+feet_air_time_variance — 惩罚各脚腾空、支撑时长不一致
+
+feet_slide — 惩罚足端滑动
+
+track_lin_vel_xy_yaw_frame_exp — 指数型 xy 速度跟踪奖励（对齐机器人航向）
+
+track_ang_vel_z_world_exp — 指数型 yaw 角速度跟踪奖励
+
+stand_still_joint_deviation_l1 — 静止时惩罚关节偏离默认姿态（L1）
+
+sole_edge_distances — 计算鞋底边角悬空距离（工具函数）
+
+feet_support_edge_distance — 惩罚支撑脚鞋底悬空太多
+
+stance_knee_flexion_l2 — 支撑相、平坦地形下惩罚膝盖过度弯曲
+
+walking_yaw_momentum_l2 — 惩罚行走时质心偏航角动量，转向时自动放松
+"""
 
 from __future__ import annotations
 
@@ -16,13 +43,14 @@ from isaaclab.envs import mdp
 from isaaclab.managers import SceneEntityCfg
 from isaaclab.utils.math import quat_apply, quat_apply_inverse, yaw_quat
 from isaaclab.utils.warp import raycast_mesh
+from isaaclab.utils.math import wrap_to_pi
 
 if TYPE_CHECKING:
     from isaaclab.assets import Articulation
     from isaaclab.envs import ManagerBasedRLEnv
     from isaaclab.sensors import ContactSensor
 
-
+# 惩罚左右两只脚在机器人自身偏航坐标系下横向（y 方向）间距和目标宽度的偏差；只管左右开裆宽度，不管前后步长、高度；脚交叉时横向距离会变负。
 def feet_lateral_distance_l2(env: ManagerBasedRLEnv, target_distance: float, asset_cfg: SceneEntityCfg) -> torch.Tensor:
     """Penalize squared error from the desired signed lateral foot separation [m^2].
 
@@ -31,13 +59,22 @@ def feet_lateral_distance_l2(env: ManagerBasedRLEnv, target_distance: float, ass
     terrain-dependent foot heights unconstrained. Crossed feet have negative separation.
     """
     asset: Articulation = env.scene[asset_cfg.name]
-    foot_pos = asset.data.body_link_pos_w.torch[:, asset_cfg.body_ids, :]
-    if foot_pos.shape[1] != 2:
+    foot_pos = asset.data.body_link_pos_w.torch[:, asset_cfg.body_ids, :]  # body_link_pos_w 是这一个 articulation 里面每一个刚体（link）的 actor frame 位置，不是只等于 base，body_link_pos_w：shape [num_envs, num_bodies, 3]
+    if foot_pos.shape[1] != 2:  # 它只用来算一对左右脚的横向距离
         raise RuntimeError("'feet_lateral_distance_l2' requires exactly two feet in left-to-right order.")
-    separation = quat_apply_inverse(yaw_quat(asset.data.root_quat_w.torch), foot_pos[:, 0] - foot_pos[:, 1])
-    return torch.square(separation[:, 1] - target_distance)
+    """
+    用 q 的逆（共轭，单位四元数）旋转向量，也就是把在 q 坐标系下表达的世界向量，变换回 q 的局部坐标系；文档里常用注释：world → local。
+    q：纯 yaw 四元数（去掉 roll/pitch）
+    v：世界坐标系下左足 − 右足 的三维相对向量
+    同一个相对向量，现在表达在【只保留机器人航向的局部坐标系】里
+    separation[:, 0]：机器人局部 x（前后）分量
+    separation[:, 1]：机器人局部 y（横向）分量
+    separation[:, 2]：z 高度分量
+    """
+    separation = quat_apply_inverse(yaw_quat(asset.data.root_quat_w.torch), foot_pos[:, 0] - foot_pos[:, 1]) # 世界坐标系下，左足 − 右足 的向量，shape [num_envs, 3]
+    return torch.square(separation[:, 1] - target_distance) # 在机器人航向局部坐标系下，左足位置 − 右足位置 的横向（y 方向）分量。
 
-
+# 用来鼓励有效的摆动、抑制小碎步、粘脚。：脚落地瞬间，结算上一段腾空时长；腾空超过阈值给正奖励、太短给负奖励；没有速度指令时直接关掉这个奖励，鼓励机器人按指令迈开步子、避免原地乱抖抬脚刷奖励。
 def feet_air_time(
     env: ManagerBasedRLEnv, command_name: str, sensor_cfg: SceneEntityCfg, threshold: float
 ) -> torch.Tensor:
@@ -264,7 +301,7 @@ def feet_support_edge_distance(env, sensor_cfg, asset_cfg, sole_size, sole_offse
     return (distance * contact).sum(-1)
 
 
-def stance_knee_flexion_l2(
+def stance_knee_flexion_l2(  # 在支撑相（stance）、并且局部地形比较平坦时，惩罚膝盖弯得太厉害；摆动相不惩罚；地形起伏大 / 采样点不足时惩罚减弱或关闭；静止时可以单独设置阈值和缩放系数。
     env: ManagerBasedRLEnv,
     command_name: str,
     asset_cfg: SceneEntityCfg,
@@ -345,3 +382,78 @@ def walking_yaw_momentum_l2(
     walking = command[:, :2].norm(dim=1) > 0.1
     turn_weight = torch.exp(-(command[:, 2] / turn_std).square())
     return momentum_z.square() * walking * turn_weight
+
+
+"""
+新增添的，主要是为了看看通过能量消耗的这个奖励项，能不能让机器人学会“迈开步子走”，而不是原地乱抖抬脚刷奖励。因为原地乱抖抬脚的动作，关节速度和关节力矩都很小，所以能量消耗也很小。
+"""
+def joint_pos_target_l2(env: ManagerBasedRLEnv, target: float, asset_cfg: SceneEntityCfg) -> torch.Tensor:  # 指定一个 target，惩罚关节偏离该固定值
+    """Penalize joint position deviation from a target value."""
+    asset: Articulation = env.scene[asset_cfg.name]
+    joint_pos = wrap_to_pi(asset.data.joint_pos[:, asset_cfg.joint_ids])
+    return torch.sum(torch.square(joint_pos - target), dim=1)
+
+
+def energy_new_actual(
+    env: ManagerBasedRLEnv,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+    sigma_lin: float = 1000.0,
+    sigma_ang: float = 500.0,
+    clip_lin: float = 0.2,
+    clip_ang: float = 0.2,
+) -> torch.Tensor:
+    """Energy regularization reward from joint mechanical power normalized by base speed."""
+    asset: Articulation = env.scene[asset_cfg.name]
+    joint_vel = asset.data.joint_vel
+    joint_torque = asset.data.applied_torque
+    energy = torch.sum(torch.abs(joint_vel * joint_torque), dim=1)
+
+    base_lin_vel_x = asset.data.root_lin_vel_b[:, 0]
+    base_ang_vel_z = asset.data.root_ang_vel_b[:, 2]
+    denom = (
+        sigma_lin * torch.clamp(torch.abs(base_lin_vel_x), min=clip_lin)
+        + sigma_ang * torch.clamp(torch.abs(base_ang_vel_z), min=clip_ang)
+    )
+    return torch.exp(-energy / denom)
+
+
+class action_smoothness_2(ManagerTermBase):
+    """Penalize the second-order finite difference of policy actions."""
+
+    def __init__(self, cfg: RewardTermCfg, env: ManagerBasedRLEnv):
+        super().__init__(cfg, env)
+        self._prev_prev_action = torch.zeros_like(env.action_manager.action)
+        self._history_length = torch.zeros(env.num_envs, dtype=torch.long, device=env.device)
+
+    def reset(self, env_ids: Sequence[int] | None = None) -> None:
+        if env_ids is None:
+            env_ids = slice(None)
+        self._prev_prev_action[env_ids] = 0.0
+        self._history_length[env_ids] = 0
+
+    def __call__(self, env: ManagerBasedRLEnv) -> torch.Tensor:
+        second_difference = (
+            env.action_manager.action
+            - 2.0 * env.action_manager.prev_action
+            + self._prev_prev_action
+        )
+        penalty = torch.sum(torch.square(second_difference), dim=1)
+        valid_history = self._history_length >= 2
+
+        self._prev_prev_action.copy_(env.action_manager.prev_action)
+        self._history_length.add_(1).clamp_(max=2)
+
+        return penalty * valid_history.float()
+
+
+def feet_slip(
+    env: ManagerBasedRLEnv,
+    sensor_cfg: SceneEntityCfg,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+) -> torch.Tensor:
+    """Penalize foot horizontal velocity while the foot is in contact."""
+    contact_sensor: ContactSensor = env.scene.sensors[sensor_cfg.name]
+    asset: Articulation = env.scene[asset_cfg.name]
+    contacts = contact_sensor.data.net_forces_w_history[:, :, sensor_cfg.body_ids, :].norm(dim=-1).max(dim=1)[0] > 1.0
+    feet_vel_xy = asset.data.body_lin_vel_w[:, asset_cfg.body_ids, :2]
+    return torch.sum(contacts * torch.sum(torch.square(feet_vel_xy), dim=-1), dim=1)

@@ -515,22 +515,25 @@ class LocomotionVelocityRoughEnvCfg(ManagerBasedRLEnvCfg):
 
     def __post_init__(self):
         """Post initialization."""
-        self.sim.physics_material = self.scene.terrain.physics_material
+        self.sim.physics_material = self.scene.terrain.physics_material     # # 把地形的地面材质同步给物理仿真,这样计算才更真实
 
         # check if terrain levels curriculum is enabled - if so, enable curriculum for terrain generator
         # this generates terrains with increasing difficulty and is useful for training
         if getattr(self.curriculum, "terrain_levels", None) is not None:
             if self.scene.terrain.terrain_generator is not None:
-                self.scene.terrain.terrain_generator.curriculum = True
+                self.scene.terrain.terrain_generator.curriculum = True      # 默认不开启课程
         else:
             if self.scene.terrain.terrain_generator is not None:
                 self.scene.terrain.terrain_generator.curriculum = False
 
+    """
+    当从训练模式切到"测试/部署模式"（play mode）时，对配置做一系列调整，让测试环境更接近真实部署场景。
+    """
     def play_mode(self):
         """Play-mode overrides shared by the velocity-tracking environments."""
         super().play_mode()
         # spawn the robot randomly in the grid (instead of their terrain levels)
-        self.scene.terrain.max_init_terrain_level = None   # 把地形的地面材质同步给物理仿真,这样计算才更真实
+        self.scene.terrain.max_init_terrain_level = None        # 取消初始地形等级限制，随机出生
         # reduce the number of terrains to save memory
         if self.scene.terrain.terrain_generator is not None:
             self.scene.terrain.terrain_generator.num_rows = 5   #  → 5 × 5 = 25 个地形块，SubTerrainBaseCfg 的默认尺寸是 (10.0, 10.0)，(10.0, 10.0)	5 × 5	50m × 50m
