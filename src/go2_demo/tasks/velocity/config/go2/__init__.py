@@ -52,7 +52,7 @@ gym.register(
 
 gym.register(
     id="Isaac-Velocity-Rough-Symmetry-Aer-UnitreeGo2",
-    entry_point="aer_env:AERManagerBasedRLEnv",
+    entry_point=f"{__name__}.aer_env:AERManagerBasedRLEnv",
     disable_env_checker=True,
     kwargs={
         "env_cfg_entry_point": f"{__name__}.aer_adaptive_env_cfg:AerAdaptiveEnvCfg",
